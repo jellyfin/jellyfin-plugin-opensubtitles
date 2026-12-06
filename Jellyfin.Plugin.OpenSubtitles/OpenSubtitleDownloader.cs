@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Authentication;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.OpenSubtitles.Configuration;
@@ -232,6 +233,31 @@ public class OpenSubtitleDownloader : ISubtitleProvider
         return id;
     }
 
+    /// <summary>
+    /// Parses ids built by <see cref="BuildSubtitleId"/>: {format}-{language}-{fileId}[-sdh][-forced].
+    /// The language may itself contain hyphens (e.g. pt-br).
+    /// </summary>
+    /// <param name="id">The subtitle id.</param>
+    /// <param name="format">The subtitle format.</param>
+    /// <param name="language">The language, possibly containing hyphens.</param>
+    /// <param name="fileId">The OpenSubtitles file id.</param>
+    /// <returns>True if the id was parsed.</returns>
+    public static bool TryParseSubtitleId(string id, out string format, out string language, out int fileId)
+    {
+        format = string.Empty;
+        language = string.Empty;
+        fileId = 0;
+        var m = Regex.Match(id, @"^([^-]+)-(.+)-(\d+)(?:-sdh)?(?:-forced)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!m.Success || !int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out fileId))
+        {
+            return false;
+        }
+
+        format = m.Groups[1].Value;
+        language = m.Groups[2].Value;
+        return true;
+    }
+
     private async Task<SubtitleResponse> GetSubtitlesInternal(string id, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(id))
@@ -267,15 +293,11 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             throw new AuthenticationException("Unable to login");
         }
 
-        var idParts = id.Split('-');
-        if (idParts.Length < 3)
+        if (!TryParseSubtitleId(id, out var format, out var language, out var fileId))
         {
             throw new FormatException(string.Format(CultureInfo.InvariantCulture, "Invalid subtitle id format: {0}", id));
         }
 
-        var format = idParts[0];
-        var language = idParts[1];
-        var fileId = int.Parse(idParts[2], CultureInfo.InvariantCulture);
         var isHearingImpaired = id.Contains("-sdh", StringComparison.OrdinalIgnoreCase);
         var isForced = id.Contains("-forced", StringComparison.OrdinalIgnoreCase);
 
