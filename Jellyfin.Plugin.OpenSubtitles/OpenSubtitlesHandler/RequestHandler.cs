@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 using Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler.Models;
-using Microsoft.Net.Http.Headers;
 
 namespace Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler;
 
@@ -18,7 +16,6 @@ namespace Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler;
 public static class RequestHandler
 {
     private const string BaseApiUrl = "https://api.opensubtitles.com/api/v1";
-    private const int RetryLimit = 5;
 
     /// <summary>
     /// Send the request.
@@ -27,7 +24,6 @@ public static class RequestHandler
     /// <param name="method">The method.</param>
     /// <param name="body">The request body.</param>
     /// <param name="headers">The headers.</param>
-    /// <param name="attempt">The request attempt key.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <param name="isFullUrl">The flag to not append baseUrl.</param>
     /// <returns>The response.</returns>
@@ -37,7 +33,6 @@ public static class RequestHandler
         HttpMethod method,
         object? body,
         Dictionary<string, string>? headers,
-        int attempt,
         CancellationToken cancellationToken,
         bool isFullUrl = false)
     {
@@ -46,21 +41,6 @@ public static class RequestHandler
 
         var url = isFullUrl ? endpoint : BaseApiUrl + endpoint;
         var response = await OpenSubtitlesRequestHelper.Instance!.SendRequestAsync(url, method, body, headers, cancellationToken).ConfigureAwait(false);
-
-        if (response.statusCode == HttpStatusCode.TooManyRequests
-            && attempt < RetryLimit
-            && response.headers.TryGetValue(HeaderNames.RetryAfter, out var retryAfterStr)
-            && int.TryParse(retryAfterStr, out var retryAfter))
-        {
-            await Task.Delay(TimeSpan.FromSeconds(retryAfter), cancellationToken).ConfigureAwait(false);
-            return await SendRequestAsync(endpoint, method, body, headers, attempt + 1, cancellationToken, isFullUrl).ConfigureAwait(false);
-        }
-
-        if (response.statusCode == HttpStatusCode.BadGateway && attempt < RetryLimit)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
-            return await SendRequestAsync(endpoint, method, body, headers, attempt + 1, cancellationToken, isFullUrl).ConfigureAwait(false);
-        }
 
         if (!response.headers.TryGetValue("x-reason", out var responseReason))
         {
