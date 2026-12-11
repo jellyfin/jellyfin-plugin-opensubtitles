@@ -31,6 +31,7 @@ public class OpenSubtitleDownloader : ISubtitleProvider
     private readonly ApiBackoff _backoff;
     private readonly ConcurrentBag<int> _badSubtitleIds = new ();
     private DateTime? _lastRatelimitLog;
+    private DateTime? _lastSearchRatelimitLog;
     private List<string>? _languages;
 
     /// <summary>
@@ -177,7 +178,16 @@ public class OpenSubtitleDownloader : ISubtitleProvider
 
         if (!searchResponse.Ok)
         {
-            _logger.LogError("Invalid response: {Code} - {Body}", searchResponse.Code, searchResponse.Body);
+            if (searchResponse.Code != HttpStatusCode.TooManyRequests)
+            {
+                _logger.LogError("Invalid response: {Code} - {Body}", searchResponse.Code, searchResponse.Body);
+            }
+            else if (_lastSearchRatelimitLog is null || DateTime.UtcNow.Subtract(_lastSearchRatelimitLog.Value).TotalSeconds > 60)
+            {
+                _logger.LogWarning("Search rate limited, returning no results: {Body}", searchResponse.Body);
+                _lastSearchRatelimitLog = DateTime.UtcNow;
+            }
+
             return Enumerable.Empty<RemoteSubtitleInfo>();
         }
 
