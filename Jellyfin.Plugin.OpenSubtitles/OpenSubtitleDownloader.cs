@@ -10,7 +10,6 @@ using System.Security.Authentication;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.OpenSubtitles.Configuration;
 using Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler;
 using Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler.Models.Responses;
 using MediaBrowser.Common.Extensions;
@@ -28,22 +27,25 @@ namespace Jellyfin.Plugin.OpenSubtitles;
 public class OpenSubtitleDownloader : ISubtitleProvider
 {
     private readonly ILogger<OpenSubtitleDownloader> _logger;
+    private readonly OpenSubtitlesAuthenticator _authenticator;
     private readonly ConcurrentBag<int> _badSubtitleIds = new ();
-    private LoginInfo? _login;
-    private DateTime? _limitReset;
     private DateTime? _lastRatelimitLog;
     private List<string>? _languages;
-    private PluginConfiguration? _configuration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OpenSubtitleDownloader"/> class.
     /// </summary>
     /// <param name="logger">Instance of the <see cref="ILogger{OpenSubtitleDownloader}"/> interface.</param>
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> for creating Http Clients.</param>
-    public OpenSubtitleDownloader(ILogger<OpenSubtitleDownloader> logger, IHttpClientFactory httpClientFactory)
+    /// <param name="authenticator">The <see cref="OpenSubtitlesAuthenticator"/> managing the login.</param>
+    public OpenSubtitleDownloader(
+        ILogger<OpenSubtitleDownloader> logger,
+        IHttpClientFactory httpClientFactory,
+        OpenSubtitlesAuthenticator authenticator)
     {
         Instance = this;
         _logger = logger;
+        _authenticator = authenticator;
         OpenSubtitlesRequestHelper.Instance = new OpenSubtitlesRequestHelper(httpClientFactory);
     }
 
@@ -68,16 +70,16 @@ public class OpenSubtitleDownloader : ISubtitleProvider
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        await Login(cancellationToken).ConfigureAwait(false);
+        var login = await _authenticator.GetLoginAsync(cancellationToken).ConfigureAwait(false);
 
-        if (request.IsAutomated && _login is null)
+        if (request.IsAutomated && login is null)
         {
             // Login attempt failed, since this is a task to download subtitles there's no point in continuing
             _logger.LogDebug("Returning empty results because login failed");
             return Enumerable.Empty<RemoteSubtitleInfo>();
         }
 
-        if (request.IsAutomated && _login?.User?.RemainingDownloads <= 0)
+        if (request.IsAutomated && login?.User?.RemainingDownloads <= 0)
         {
             if (_lastRatelimitLog is null || DateTime.UtcNow.Subtract(_lastRatelimitLog.Value).TotalSeconds > 60)
             {
@@ -239,16 +241,16 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             throw new ArgumentException("Missing param", nameof(id));
         }
 
-        if (_login?.User?.RemainingDownloads <= 0)
+        if (_authenticator.CurrentLogin?.User is { RemainingDownloads: <= 0 } user)
         {
-            if (_limitReset < DateTime.UtcNow)
+            if (user.ResetTime < DateTime.UtcNow)
             {
                 _logger.LogDebug("Reset time passed, updating user info");
 
-                await UpdateUserInfo(cancellationToken).ConfigureAwait(false);
+                await _authenticator.RefreshUserInfoAsync(cancellationToken).ConfigureAwait(false);
 
                 // this shouldn't happen?
-                if (_login.User.RemainingDownloads <= 0)
+                if (_authenticator.CurrentLogin?.User?.RemainingDownloads <= 0)
                 {
                     _logger.LogError("OpenSubtitles download limit reached");
                     throw new RateLimitExceededException("OpenSubtitles download limit reached");
@@ -259,12 +261,6 @@ public class OpenSubtitleDownloader : ISubtitleProvider
                 _logger.LogError("OpenSubtitles download limit reached");
                 throw new RateLimitExceededException("OpenSubtitles download limit reached");
             }
-        }
-
-        await Login(cancellationToken).ConfigureAwait(false);
-        if (_login is null)
-        {
-            throw new AuthenticationException("Unable to login");
         }
 
         var idParts = id.Split('-');
@@ -279,35 +275,26 @@ public class OpenSubtitleDownloader : ISubtitleProvider
         var isHearingImpaired = id.Contains("-sdh", StringComparison.OrdinalIgnoreCase);
         var isForced = id.Contains("-forced", StringComparison.OrdinalIgnoreCase);
 
-        var info = await OpenSubtitlesApi
-            .GetSubtitleLinkAsync(fileId, format, _login, cancellationToken)
+        var (login, info) = await _authenticator
+            .SendAuthenticatedAsync(l => OpenSubtitlesApi.GetSubtitleLinkAsync(fileId, format, l, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
 
-        if (info.Data?.ResetTime is DateTime time)
+        if (info.Data?.ResetTime is DateTime time && login.User is not null)
         {
-            UpdateResetTime(time);
+            UpdateResetTime(login.User, time);
         }
 
         if (!info.Ok)
         {
-            switch (info.Code)
+            if (info.Code == HttpStatusCode.NotAcceptable && info.Data?.Remaining <= 0)
             {
-                case HttpStatusCode.NotAcceptable when info.Data?.Remaining <= 0:
+                if (login.User is not null)
                 {
-                    if (_login.User is not null)
-                    {
-                        _login.User.RemainingDownloads = 0;
-                    }
-
-                    _logger.LogError("OpenSubtitles download limit reached");
-                    throw new RateLimitExceededException("OpenSubtitles download limit reached");
+                    login.User.RemainingDownloads = 0;
                 }
 
-                case HttpStatusCode.Unauthorized:
-                    _logger.LogDebug("Received Unauthorized while downloading subtitle {FileId}, resetting login", fileId);
-                    // JWT token expired, obtain a new one and try again?
-                    _login = null;
-                    return await GetSubtitlesInternal(id, cancellationToken).ConfigureAwait(false);
+                _logger.LogError("OpenSubtitles download limit reached");
+                throw new RateLimitExceededException("OpenSubtitles download limit reached");
             }
 
             var msg = info.Body.Contains("<html", StringComparison.OrdinalIgnoreCase) ? "[html]" : info.Body;
@@ -322,10 +309,10 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             throw new HttpRequestException(msg);
         }
 
-        if (_login.User is not null)
+        if (login.User is not null)
         {
-            _login.User.RemainingDownloads = info.Data?.Remaining;
-            _logger.LogInformation("Remaining subtitle downloads: {RemainingDownloads}", _login.User.RemainingDownloads);
+            login.User.RemainingDownloads = info.Data?.Remaining;
+            _logger.LogInformation("Remaining subtitle downloads: {RemainingDownloads}", login.User.RemainingDownloads);
         }
 
         if (string.IsNullOrWhiteSpace(info.Data?.Link))
@@ -373,69 +360,6 @@ public class OpenSubtitleDownloader : ISubtitleProvider
         };
     }
 
-    private async Task Login(CancellationToken cancellationToken)
-    {
-        if (_configuration is null || (_login is not null && DateTime.UtcNow < _login.ExpirationDate))
-        {
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(_configuration.Username) || string.IsNullOrWhiteSpace(_configuration.Password))
-        {
-            throw new AuthenticationException("Account username and/or password are not set up");
-        }
-
-        if (_configuration.CredentialsInvalid)
-        {
-            _logger.LogDebug("Skipping login due to credentials being invalid");
-            return;
-        }
-
-        var loginResponse = await OpenSubtitlesApi.LogInAsync(
-            _configuration.Username,
-            _configuration.Password,
-            cancellationToken).ConfigureAwait(false);
-
-        if (!loginResponse.Ok)
-        {
-            // 400 = Using email, 401 = invalid credentials
-            if ((loginResponse.Code == HttpStatusCode.BadRequest && _configuration.Username.Contains('@', StringComparison.OrdinalIgnoreCase))
-                || loginResponse.Code == HttpStatusCode.Unauthorized)
-            {
-                _logger.LogError("Login failed due to invalid credentials, invalidating them ({Code} - {Body})", loginResponse.Code, loginResponse.Body);
-                _configuration.CredentialsInvalid = true;
-                OpenSubtitlesPlugin.Instance!.SaveConfiguration(_configuration);
-            }
-            else
-            {
-                _logger.LogError("Login failed: {Code} - {Body}", loginResponse.Code, loginResponse.Body);
-            }
-
-            throw new AuthenticationException("Authentication to OpenSubtitles failed.");
-        }
-
-        _login = loginResponse.Data;
-
-        await UpdateUserInfo(cancellationToken).ConfigureAwait(false);
-
-        _logger.LogDebug("Logged in, download limit reset at {ResetTime}, token expiration at {ExpirationDate}", _limitReset, _login?.ExpirationDate);
-    }
-
-    private async Task UpdateUserInfo(CancellationToken cancellationToken)
-    {
-        if (_login is null)
-        {
-            return;
-        }
-
-        var infoResponse = await OpenSubtitlesApi.GetUserInfo(_login, cancellationToken).ConfigureAwait(false);
-        if (infoResponse.Ok)
-        {
-            _login.User = infoResponse.Data?.Data;
-            _limitReset = _login.User?.ResetTime;
-        }
-    }
-
     private async Task<string> GetLanguage(string language, string mediaPath, CancellationToken cancellationToken)
     {
         if (language == "zh")
@@ -473,22 +397,21 @@ public class OpenSubtitleDownloader : ISubtitleProvider
         throw new NotSupportedException(string.Format(CultureInfo.InvariantCulture, "Language '{0}' is not supported ({1})", language, mediaPath));
     }
 
-    internal void ConfigurationChanged(PluginConfiguration e)
+    internal void ConfigurationChanged()
     {
-        _configuration = e;
-        // force a login next time a request is made
-        _login = null;
+        // credentials may have changed: log in again on the next request
+        _authenticator.Reset();
     }
 
-    private void UpdateResetTime(DateTime resetTime)
+    private void UpdateResetTime(UserInfo user, DateTime resetTime)
     {
         // Do not update if the time is within 2s (api seems to return different values that are within a second or two of each other)
-        if (_limitReset.HasValue && Math.Abs(_limitReset.Value.Subtract(resetTime).TotalSeconds) <= 2)
+        if (Math.Abs(user.ResetTime.Subtract(resetTime).TotalSeconds) <= 2)
         {
             return;
         }
 
-        _limitReset = resetTime;
-        _logger.LogDebug("Updated expiration time to {ResetTime}", _limitReset);
+        user.ResetTime = resetTime;
+        _logger.LogDebug("Updated expiration time to {ResetTime}", resetTime);
     }
 }

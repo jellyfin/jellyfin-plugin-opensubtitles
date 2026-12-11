@@ -30,6 +30,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             c.GetRequiredService<ILogger<ClientSideRateLimitedHandler>>()));
 
         serviceCollection.AddSingleton<ApiBackoff>();
+        serviceCollection.AddSingleton<OpenSubtitlesAuthenticator>();
         serviceCollection.AddSingleton<ISubtitleProvider, OpenSubtitleDownloader>();
     }
 }
