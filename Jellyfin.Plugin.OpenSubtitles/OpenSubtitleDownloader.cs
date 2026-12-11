@@ -114,8 +114,6 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             return Enumerable.Empty<RemoteSubtitleInfo>();
         }
 
-        var language = await GetLanguage(request.TwoLetterISOLanguageName, request.MediaPath, cancellationToken).ConfigureAwait(false);
-
         string? hash = null;
         if (!Path.GetExtension(request.MediaPath).Equals(".strm", StringComparison.OrdinalIgnoreCase))
         {
@@ -133,6 +131,15 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             }
         }
 
+        if (request.IsPerfectMatch && string.IsNullOrEmpty(hash))
+        {
+            // Only hash matches would be returned, without a hash nothing can match
+            _logger.LogDebug("Perfect match requested but no hash could be computed for {Path}", request.MediaPath);
+            return Enumerable.Empty<RemoteSubtitleInfo>();
+        }
+
+        var language = await GetLanguage(request.TwoLetterISOLanguageName, request.MediaPath, cancellationToken).ConfigureAwait(false);
+
         var options = new Dictionary<string, string>
         {
             { "languages", language },
@@ -149,12 +156,13 @@ public class OpenSubtitleDownloader : ISubtitleProvider
             }
         }
 
-        // If we have the IMDb ID we use that, otherwise query with the details
+        // If we have the IMDb ID we use that, otherwise query with the details.
+        // With moviehash_match=only the API ignores query/season/episode, sending them only hurts caching.
         if (imdbId != 0)
         {
             options.Add("imdb_id", imdbId.ToString(CultureInfo.InvariantCulture));
         }
-        else
+        else if (!request.IsPerfectMatch)
         {
             options.Add("query", Path.GetFileName(request.MediaPath));
 
