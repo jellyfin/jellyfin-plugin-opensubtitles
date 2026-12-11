@@ -28,6 +28,7 @@ public class OpenSubtitleDownloader : ISubtitleProvider
 {
     private readonly ILogger<OpenSubtitleDownloader> _logger;
     private readonly OpenSubtitlesAuthenticator _authenticator;
+    private readonly ApiBackoff _backoff;
     private readonly ConcurrentBag<int> _badSubtitleIds = new ();
     private DateTime? _lastRatelimitLog;
     private List<string>? _languages;
@@ -38,14 +39,17 @@ public class OpenSubtitleDownloader : ISubtitleProvider
     /// <param name="logger">Instance of the <see cref="ILogger{OpenSubtitleDownloader}"/> interface.</param>
     /// <param name="httpClientFactory">The <see cref="IHttpClientFactory"/> for creating Http Clients.</param>
     /// <param name="authenticator">The <see cref="OpenSubtitlesAuthenticator"/> managing the login.</param>
+    /// <param name="backoff">The <see cref="ApiBackoff"/> tracking the API state.</param>
     public OpenSubtitleDownloader(
         ILogger<OpenSubtitleDownloader> logger,
         IHttpClientFactory httpClientFactory,
-        OpenSubtitlesAuthenticator authenticator)
+        OpenSubtitlesAuthenticator authenticator,
+        ApiBackoff backoff)
     {
         Instance = this;
         _logger = logger;
         _authenticator = authenticator;
+        _backoff = backoff;
         OpenSubtitlesRequestHelper.Instance = new OpenSubtitlesRequestHelper(httpClientFactory);
     }
 
@@ -69,6 +73,11 @@ public class OpenSubtitleDownloader : ISubtitleProvider
     public async Task<IEnumerable<RemoteSubtitleInfo>> Search(SubtitleSearchRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (_backoff.UpgradeRequired)
+        {
+            return Enumerable.Empty<RemoteSubtitleInfo>();
+        }
 
         var login = await _authenticator.GetLoginAsync(cancellationToken).ConfigureAwait(false);
 
@@ -239,6 +248,11 @@ public class OpenSubtitleDownloader : ISubtitleProvider
         if (string.IsNullOrWhiteSpace(id))
         {
             throw new ArgumentException("Missing param", nameof(id));
+        }
+
+        if (_backoff.UpgradeRequired)
+        {
+            throw new HttpRequestException("This version of the Open Subtitles plugin is no longer supported by OpenSubtitles, please update the plugin");
         }
 
         if (_authenticator.CurrentLogin?.User is { RemainingDownloads: <= 0 } user)
