@@ -30,10 +30,8 @@ public class OpenSubtitlesPlugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
         ConfigurationChanged += (_, _) =>
         {
-            OpenSubtitleDownloader.Instance?.ConfigurationChanged(Configuration);
+            OpenSubtitleDownloader.Instance?.ConfigurationChanged();
         };
-
-        OpenSubtitleDownloader.Instance?.ConfigurationChanged(Configuration);
     }
 
     /// <inheritdoc />
