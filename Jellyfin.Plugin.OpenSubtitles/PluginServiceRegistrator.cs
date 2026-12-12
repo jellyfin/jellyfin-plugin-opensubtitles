@@ -1,4 +1,7 @@
+using System.Net;
+using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using Jellyfin.Plugin.OpenSubtitles.OpenSubtitlesHandler;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
@@ -25,7 +28,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
                 "Jellyfin-Plugin-OpenSubtitles",
                 System.Reflection.Assembly.GetExecutingAssembly().GetName().Version!.ToString()));
             c.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
-        }).ConfigurePrimaryHttpMessageHandler(c => new ClientSideRateLimitedHandler(
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8
+        })
+        .AddHttpMessageHandler(c => new ClientSideRateLimitedHandler(
             c.GetRequiredService<ApiBackoff>(),
             c.GetRequiredService<ILogger<ClientSideRateLimitedHandler>>()));
 

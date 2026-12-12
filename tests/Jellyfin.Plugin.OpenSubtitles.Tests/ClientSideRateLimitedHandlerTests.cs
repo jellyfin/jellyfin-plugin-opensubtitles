@@ -69,7 +69,7 @@ public class ClientSideRateLimitedHandlerTests
     }
 
     private static HttpClient CreateClient(ApiBackoff backoff, HttpMessageHandler inner)
-        => new (new ClientSideRateLimitedHandler(backoff, NullLogger<ClientSideRateLimitedHandler>.Instance, inner));
+        => new (new ClientSideRateLimitedHandler(backoff, NullLogger<ClientSideRateLimitedHandler>.Instance) { InnerHandler = inner });
 
     private static Func<HttpResponseMessage> Respond(HttpStatusCode code, TimeSpan? retryAfter = null)
         => () =>

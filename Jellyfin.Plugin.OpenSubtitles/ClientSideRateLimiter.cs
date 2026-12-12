@@ -4,7 +4,6 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Threading;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
@@ -39,19 +38,6 @@ internal sealed class ClientSideRateLimitedHandler : DelegatingHandler
     private readonly ILogger<ClientSideRateLimitedHandler> _logger;
 
     internal ClientSideRateLimitedHandler(ApiBackoff backoff, ILogger<ClientSideRateLimitedHandler> logger)
-        : this(
-            backoff,
-            logger,
-            new SocketsHttpHandler
-            {
-                AutomaticDecompression = DecompressionMethods.All,
-                RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8
-            })
-    {
-    }
-
-    internal ClientSideRateLimitedHandler(ApiBackoff backoff, ILogger<ClientSideRateLimitedHandler> logger, HttpMessageHandler innerHandler)
-        : base(innerHandler)
     {
         _backoff = backoff;
         _logger = logger;
