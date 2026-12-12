@@ -24,7 +24,7 @@ public static class OpenSubtitlesApi
     public static async Task<ApiResponse<LoginInfo>> LogInAsync(string username, string password, CancellationToken cancellationToken)
     {
         var body = new { username, password };
-        var response = await RequestHandler.SendRequestAsync("/login", HttpMethod.Post, body, null, 1, cancellationToken).ConfigureAwait(false);
+        var response = await RequestHandler.SendRequestAsync("/login", HttpMethod.Post, body, null, cancellationToken).ConfigureAwait(false);
 
         return new ApiResponse<LoginInfo>(response);
     }
@@ -41,7 +41,7 @@ public static class OpenSubtitlesApi
 
         var headers = new Dictionary<string, string> { { "Authorization", user.Token } };
 
-        var response = await RequestHandler.SendRequestAsync("/logout", HttpMethod.Delete, null, headers, 1, cancellationToken).ConfigureAwait(false);
+        var response = await RequestHandler.SendRequestAsync("/logout", HttpMethod.Delete, null, headers, cancellationToken).ConfigureAwait(false);
 
         return new ApiResponse<object>(response).Ok;
     }
@@ -58,7 +58,7 @@ public static class OpenSubtitlesApi
 
         var headers = new Dictionary<string, string> { { "Authorization", user.Token } };
 
-        var response = await RequestHandler.SendRequestAsync("/infos/user", HttpMethod.Get, null, headers, 1, cancellationToken).ConfigureAwait(false);
+        var response = await RequestHandler.SendRequestAsync("/infos/user", HttpMethod.Get, null, headers, cancellationToken).ConfigureAwait(false);
 
         return new ApiResponse<EncapsulatedUserInfo>(response);
     }
@@ -82,7 +82,7 @@ public static class OpenSubtitlesApi
         var headers = new Dictionary<string, string> { { "Authorization", user.Token } };
 
         var body = new { file_id = file, sub_format = format };
-        var response = await RequestHandler.SendRequestAsync("/download", HttpMethod.Post, body, headers, 1, cancellationToken).ConfigureAwait(false);
+        var response = await RequestHandler.SendRequestAsync("/download", HttpMethod.Post, body, headers, cancellationToken).ConfigureAwait(false);
 
         return new ApiResponse<SubtitleDownloadInfo>(response, $"file id: {file}");
     }
@@ -100,7 +100,6 @@ public static class OpenSubtitlesApi
             HttpMethod.Get,
             null,
             [],
-            1,
             cancellationToken,
             true).ConfigureAwait(false);
     }
@@ -128,7 +127,7 @@ public static class OpenSubtitlesApi
             }
 
             var url = RequestHandler.AddQueryString("/subtitles", options);
-            response = await RequestHandler.SendRequestAsync(url, HttpMethod.Get, null, null, 1, cancellationToken).ConfigureAwait(false);
+            response = await RequestHandler.SendRequestAsync(url, HttpMethod.Get, null, null, cancellationToken).ConfigureAwait(false);
 
             last = new ApiResponse<SearchResult>(response, $"url: {url}", $"page: {current}");
 
@@ -163,7 +162,7 @@ public static class OpenSubtitlesApi
     /// <returns>The list of languages.</returns>
     public static async Task<ApiResponse<EncapsulatedLanguageList>> GetLanguageList(CancellationToken cancellationToken)
     {
-        var response = await RequestHandler.SendRequestAsync("/infos/languages", HttpMethod.Get, null, null, 1, cancellationToken).ConfigureAwait(false);
+        var response = await RequestHandler.SendRequestAsync("/infos/languages", HttpMethod.Get, null, null, cancellationToken).ConfigureAwait(false);
 
         return new ApiResponse<EncapsulatedLanguageList>(response);
     }

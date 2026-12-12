@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Jellyfin.Plugin.OpenSubtitles.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="Web\opensubtitles.html" />
     <None Remove="Web\opensubtitles.js" />
     <EmbeddedResource Include="Web\opensubtitles.html" />

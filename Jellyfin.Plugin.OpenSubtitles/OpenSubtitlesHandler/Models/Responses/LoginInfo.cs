@@ -42,13 +42,26 @@ public class LoginInfo
                 return DateTime.MinValue;
             }
 
-            var part = Token.Split('.')[1];
-            part = part.PadRight(part.Length + ((4 - (part.Length % 4)) % 4), '=');
-            part = Encoding.UTF8.GetString(Convert.FromBase64String(part));
+            try
+            {
+                var parts = Token.Split('.');
+                if (parts.Length < 2)
+                {
+                    return DateTime.MinValue;
+                }
 
-            var sec = JsonSerializer.Deserialize<JWTPayload>(part)?.Exp ?? 0;
-            _expirationDate = DateTimeOffset.FromUnixTimeSeconds(sec).UtcDateTime;
-            return _expirationDate.Value;
+                var part = parts[1].Replace('-', '+').Replace('_', '/');
+                part = part.PadRight(part.Length + ((4 - (part.Length % 4)) % 4), '=');
+                part = Encoding.UTF8.GetString(Convert.FromBase64String(part));
+
+                var sec = JsonSerializer.Deserialize<JWTPayload>(part)?.Exp ?? 0;
+                _expirationDate = DateTimeOffset.FromUnixTimeSeconds(sec).UtcDateTime;
+                return _expirationDate.Value;
+            }
+            catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException)
+            {
+                return DateTime.MinValue;
+            }
         }
     }
 }

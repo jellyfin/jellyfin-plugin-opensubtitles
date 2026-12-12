@@ -58,6 +58,11 @@ public class OpenSubtitlesController : ControllerBase
                 }
             }
 
+            if (response.Code == System.Net.HttpStatusCode.UpgradeRequired)
+            {
+                msg = "This version of the Open Subtitles plugin is no longer supported by OpenSubtitles, please update the plugin";
+            }
+
             return Unauthorized(new { Message = msg });
         }
 
