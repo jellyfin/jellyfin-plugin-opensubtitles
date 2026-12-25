@@ -31,7 +31,7 @@ public sealed class OpenSubtitlesAuthenticator : IDisposable
     private readonly ILogger<OpenSubtitlesAuthenticator> _logger;
 
     // Only one login may be in flight at any time, concurrent callers wait for and reuse its result
-    private readonly SemaphoreSlim _loginLock = new (1, 1);
+    private readonly SemaphoreSlim _loginLock = new(1, 1);
 
     private LoginInfo? _login;
     private DateTime _renewAt = DateTime.MinValue;

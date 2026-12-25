@@ -29,7 +29,7 @@ public class OpenSubtitleDownloader : ISubtitleProvider
     private readonly ILogger<OpenSubtitleDownloader> _logger;
     private readonly OpenSubtitlesAuthenticator _authenticator;
     private readonly ApiBackoff _backoff;
-    private readonly ConcurrentBag<int> _badSubtitleIds = new ();
+    private readonly ConcurrentBag<int> _badSubtitleIds = new();
     private DateTime? _lastRatelimitLog;
     private DateTime? _lastSearchRatelimitLog;
     private List<string>? _languages;

@@ -14,7 +14,7 @@ public sealed class ApiBackoff
 {
     private static readonly TimeSpan _maxBackoff = TimeSpan.FromMinutes(15);
 
-    private readonly Lock _lock = new ();
+    private readonly Lock _lock = new();
     private DateTime _blockedUntil = DateTime.MinValue;
     private int _consecutiveRateLimits;
 

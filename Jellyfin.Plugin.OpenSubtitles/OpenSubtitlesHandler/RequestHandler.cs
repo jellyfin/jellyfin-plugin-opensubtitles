@@ -42,15 +42,15 @@ public static class RequestHandler
         var url = isFullUrl ? endpoint : BaseApiUrl + endpoint;
         var response = await OpenSubtitlesRequestHelper.Instance!.SendRequestAsync(url, method, body, headers, cancellationToken).ConfigureAwait(false);
 
-        if (!response.headers.TryGetValue("x-reason", out var responseReason))
+        if (!response.Headers.TryGetValue("x-reason", out var responseReason))
         {
             responseReason = string.Empty;
         }
 
         return new HttpResponse
         {
-            Body = response.body,
-            Code = response.statusCode,
+            Body = response.Body,
+            Code = response.StatusCode,
             Reason = responseReason
         };
     }
