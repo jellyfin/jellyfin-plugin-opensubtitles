@@ -68,7 +68,7 @@ public class OpenSubtitlesRequestHelper
         return Convert.ToHexString(buffer).ToLowerInvariant();
     }
 
-    internal async Task<(string body, Dictionary<string, string> headers, HttpStatusCode statusCode)> SendRequestAsync(
+    internal async Task<(string Body, Dictionary<string, string> Headers, HttpStatusCode StatusCode)> SendRequestAsync(
         string url,
         HttpMethod method,
         object? body,

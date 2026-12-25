@@ -115,7 +115,7 @@ public static class OpenSubtitlesApi
         var max = -1;
         var current = 1;
 
-        List<ResponseData> final = new ();
+        List<ResponseData> final = new();
         ApiResponse<SearchResult> last;
         HttpResponse response;
 
